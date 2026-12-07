@@ -163,13 +163,24 @@ def _first_var(ds):
     return ds, ds[name]
 
 
-def _read(H, search):
+def _read(H, search, with_units=False):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         ds = H.xarray(search, remove_grib=True)
     ds, da = _first_var(ds)
     lat, lon = ds["latitude"].values, ds["longitude"].values
-    return np.squeeze(da.values).astype(float), lat, lon
+    out = (np.squeeze(da.values).astype(float), lat, lon)
+    return out + (str(da.attrs.get("units", da.attrs.get("GRIB_units", ""))),) if with_units else out
+
+
+def precip_to_inches(values, units):
+    """Accumulated precipitation in metres (ECMWF IFS) or kg m-2 = mm (most others) -> inches."""
+    u = units.replace(" ", "").lower()
+    if u in ("m", "metre", "meter", "metres", "meters"):
+        return values * 1000 / MM_PER_IN
+    if u in ("kgm**-2", "kgm-2", "mm", "kg/m2", "kgm^-2"):
+        return values / MM_PER_IN
+    raise ValueError(f"unexpected precipitation units {units!r}")
 
 
 def _inventory(H, search):
@@ -239,8 +250,8 @@ def _ecmwf_precip_types(spec, init, hours, reg_cache):
     out, last = {}, None
     for b in hours:
         H = _herbie(spec, init, b, spec.precip_product)
-        tp, lat, lon = _read(H, r":tp:")
-        tp = tp * 1000 / MM_PER_IN
+        tp, lat, lon, units = _read(H, r":tp:", with_units=True)
+        tp = precip_to_inches(tp, units)
         inc = np.clip(tp - (0 if last is None else last), 0, None)
         last = tp
         reg = reg_cache.setdefault(spec.name, Regridder(lat, lon, reg_cache["grid"]))
@@ -442,8 +453,12 @@ def candidate_inits(model, lock, latency_h, n_runs=2):
 
 
 def step_end_times(onset, before_h=12, after_h=72, step_h=3):
-    start = onset - timedelta(hours=before_h)
-    n = (before_h + after_h) // step_h
+    """3-hour step end times covering onset - before_h to onset + after_h. Steps end on 00/03/06/...Z,
+    the hours every model writes output, so temperatures are read directly, not interpolated."""
+    start = (onset - timedelta(hours=before_h)).replace(minute=0, second=0, microsecond=0)
+    start -= timedelta(hours=start.hour % step_h)
+    end = onset + timedelta(hours=after_h)
+    n = math.ceil((end - start).total_seconds() / 3600 / step_h)
     return [start + timedelta(hours=step_h * (i + 1)) for i in range(n)]
 
 

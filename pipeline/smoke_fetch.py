@@ -18,6 +18,7 @@ for m in F.MODELS:
         init = F.candidate_inits(m, now, LATENCY_H[m], 1)[0]
         ds = F.fetch_run(m, init, ends, grid, LATENCY_H[m])
         q = F._qpf(ds); tm = ds["tmax_k"].values
+        assert not np.isnan(tm).all(), "no column temperatures were read"
         out[m] = (f"OK   {init:%d %HZ} run  {time.time()-t0:5.0f}s  max 3h precip {np.nanmax(q):.2f} in  "
                   f"Tmax {np.nanmin(tm):.0f}-{np.nanmax(tm):.0f} K  steps with data {int((~np.isnan(q).all(axis=(1,2))).sum())}/{len(ends)}")
         if "snow" in ds:
