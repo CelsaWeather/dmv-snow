@@ -9,7 +9,7 @@ Experimental composite snowfall forecasts for the DC–Maryland–Virginia regio
   It can also be started by hand from the Actions tab ("Daily outlook" → "Run workflow").
 - **Pipeline** (`pipeline/`): `dmv_fetch.py` downloads and prepares model output; `check_fields.py` and
   `smoke_fetch.py` are live tests.
-- **Website** (`site/`): a static page that reads `data/latest.json`.
+- **Website** (`web/`): a static page that reads `data/latest.json`.
 
 Experimental model guidance, not an official forecast. Data: NOAA/NCEP, ECMWF (CC BY 4.0),
 Environment and Climate Change Canada.
