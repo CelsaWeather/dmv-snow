@@ -1,0 +1,56 @@
+name: Daily outlook
+on:
+  schedule:
+    - cron: "10 20 * * *"     # 3:10 pm Eastern, after the 12Z runs are in
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: {group: daily, cancel-in-progress: false}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      issue: ${{ steps.t.outputs.issue }}
+    steps:
+      - id: t
+        run: echo "issue=$(python3 -c "from datetime import datetime,timezone,timedelta;n=datetime.now(timezone.utc).replace(minute=0,second=0,microsecond=0,tzinfo=None);print((n-timedelta(hours=n.hour%3)).isoformat())")" >> "$GITHUB_OUTPUT"
+  fetch:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [gfs, hrrr, rrfs, ecmwf_ifs, ecmwf_aifs, cmc_gdps, rgem]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      - run: python -u pipeline/daily_fetch.py ${{ matrix.model }} ${{ needs.plan.outputs.issue }} runs
+      - uses: actions/upload-artifact@v4
+        with: {name: "run-${{ matrix.model }}", path: runs/, retention-days: 7}
+  build:
+    needs: [plan, fetch]
+    if: ${{ always() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with: {pattern: "run-*", path: runs, merge-multiple: true}
+      - run: python pipeline/build_site_data.py runs site/data/latest.json ${{ needs.plan.outputs.issue }}
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: site}
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: {name: github-pages, url: "${{ steps.d.outputs.page_url }}"}
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4

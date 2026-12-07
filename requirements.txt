@@ -1,0 +1,11 @@
+herbie-data>=2026.1
+cfgrib
+eccodes
+xarray
+netCDF4
+scipy
+numpy
+pandas
+shapely
+matplotlib
+pyyaml
