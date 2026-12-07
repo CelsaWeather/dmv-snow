@@ -16,3 +16,4 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python pipeline/check_fields.py
+      - run: python pipeline/smoke_fetch.py

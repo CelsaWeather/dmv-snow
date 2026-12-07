@@ -120,6 +120,7 @@ class ModelSpec:
     precip_product: str | None = None
     temp_product: str | None = None
     ptype: str = "native"       # "native" | "bourgouin" (AIFS)
+    sfc_product: str | None = None   # file with 2 m temperature and surface pressure, if not temp_product
     notes: str = ""
     extra: dict = field(default_factory=dict)
 
@@ -131,8 +132,8 @@ MODELS = {
                       "noaa", "sfc", "sfc",
                       notes="wrfsfc holds TMP at 1000/925/850/700/500 mb"),
     "rrfs": ModelSpec("rrfs", "rrfs", tuple(range(24)), lambda h: 84 if h % 6 == 0 else 18, lambda f: 1,
-                      "noaa", "2dfld", "prslev",
-                      notes="VERIFY: operational since 2026-11-03; field names assumed NAM/HRRR-like"),
+                      "noaa", "2dfld", "prslev", sfc_product="2dfld",
+                      notes="operational since 2026-11-03; levels in prslev, surface fields in 2dfld (checked live 2026-12-07)"),
     "ecmwf_ifs": ModelSpec("ecmwf_ifs", "ifs", (0, 6, 12, 18),
                            lambda h: 360 if h in (0, 12) else 144,      # VERIFY 06/18Z length
                            lambda f: 3 if f <= 144 else 6, "ecmwf", "oper", "oper",
@@ -286,8 +287,9 @@ def _temps(spec, init, fxx, reg_cache):
     key = spec.name + "_t"
     if spec.family == "noaa":
         H = _herbie(spec, init, fxx, spec.temp_product)
-        t2m, lat, lon = _read(H, r":TMP:2 m above ground:")
-        ps = _read(H, r":PRES:surface:")[0] / 100
+        Hs = _herbie(spec, init, fxx, spec.sfc_product) if spec.sfc_product else H
+        t2m, lat, lon = _read(Hs, r":TMP:2 m above ground:")
+        ps = _read(Hs, r":PRES:surface:")[0] / 100
         lev = [_read(H, rf":TMP:{p} mb:")[0] for p in P_LEVELS]
     elif spec.family == "ecmwf":
         H = _herbie(spec, init, fxx, spec.temp_product)
@@ -593,10 +595,11 @@ def check_model(model, init, fxx=6):
             except Exception as e:
                 print(f"  MISSING {v} {lv}: {type(e).__name__}")
         return
-    for prod in {spec.precip_product, spec.temp_product}:
+    for prod in [x for x in dict.fromkeys([spec.precip_product, spec.temp_product, spec.sfc_product]) if x]:
         H = _herbie(spec, init, fxx, prod)
-        pats = ([":APCP:", ":CSNOW:", ":CICEP:", ":CFRZR:", ":CRAIN:", ":TMP:2 m", ":PRES:surface",
-                 ":TMP:850 mb"] if spec.family == "noaa" else [":tp:", ":ptype:", ":2t:", ":sp:", ":t:850:"])
+        pats = ([":APCP:surface:", ":CSNOW:surface:", ":CICEP:surface:", ":CFRZR:surface:", ":CRAIN:surface:",
+                 ":TMP:2 m above ground:", ":PRES:surface:"] + [f":TMP:{p} mb:" for p in P_LEVELS]
+                if spec.family == "noaa" else [":tp:", ":ptype:", ":2t:", ":sp:"] + [f":t:{p}:" for p in P_LEVELS])
         for p in pats:
             inv = _inventory(H, p)
             rows = [] if inv is None else list(inv["search_this"])
