@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DMV Snow Outlook · CelsaWeather</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a forecast office's model desk: precise, calm, numbers first.
+   IDEA: the snowfall map a forecaster pins up after the 12Z runs, every model one tap away.
+   PICTURE: one large DMV map with county lines and the Bay; source, period and frame controls above it.
+   COLOUR and TYPE: white ground, ink, the blue-to-magenta snowfall ramp (greens for liquid); Barlow Condensed numbers, Barlow text.
+   LAYOUT: title with run time; controls; map 2/3 with key-site table 1/3; model runs and notes below. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d121b);--ink:light-dark(#121722,#e6eaf2);--mute:light-dark(#5b6474,#98a2b3);--line:light-dark(#e3e7ee,#243042);--card:light-dark(#f7f9fc,#131a26);--land:light-dark(#f4f1ea,#1a2130);--water:light-dark(#d6e2ec,#0a2236);--acc:#1b4f9c;--hot:#c2187a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(18px,3vw,36px) max(4vw,16px);max-width:1320px;margin:0 auto}
+h1,h2,h3,.num{font-family:"Barlow Condensed",Barlow,sans-serif}
+h1{font-size:clamp(30px,4.2vw,46px);line-height:1.05;margin:0 0 6px;text-wrap:balance;font-weight:700}
+h2{font-size:22px;margin:0 0 8px;font-weight:600}
+.sub{color:var(--mute);margin:0;max-width:75ch}
+.note{font-size:13px;color:var(--mute)}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-top:16px}
+.ctl label{font-size:13px;color:var(--mute);display:block;margin-bottom:4px}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;background:transparent;color:var(--ink);font:500 15px Barlow,sans-serif;padding:0 12px;min-height:44px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg button:disabled{color:var(--mute);opacity:.5;cursor:not-allowed}
+button:focus-visible,input:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.frame{display:flex;gap:10px;align-items:center;margin-top:10px}
+.frame input{flex:1;min-height:44px}
+.main{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:22px;align-items:start;margin-top:16px}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.fig{position:relative;width:100%;aspect-ratio:1.25}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:8px}
+.legend{display:flex;flex-wrap:wrap;margin-top:8px;font-size:13px}
+.legend span{flex:1 0 40px;text-align:center;border-top:12px solid}
+.tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;box-shadow:0 6px 18px #0003;display:none;z-index:2;min-width:150px}
+.tip b{font-family:"Barlow Condensed",Barlow,sans-serif;font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:6px 5px;border-bottom:1px solid var(--line);text-align:left}
+th{font-weight:600;color:var(--mute);font-size:13px}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.models{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.models div{font-size:14px}.models b{font-family:"Barlow Condensed",Barlow,sans-serif;font-size:17px}
+.scroll{overflow-x:auto}
+.flag{display:inline-block;font-size:12px;border:1px solid var(--hot);color:var(--hot);border-radius:999px;padding:1px 9px;vertical-align:middle;margin-left:6px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+</head>
+<body>
+<section class="band">
+  <h1 id="headline">DMV snow outlook</h1>
+  <p class="sub" id="lede">Loading the latest model runs…</p>
+  <div class="ctl">
+    <div><label>Source</label><div class="seg" id="srcs" role="group" aria-label="Source"></div></div>
+  </div>
+  <div class="ctl">
+    <div><label>Show</label><div class="seg" role="group" aria-label="Field"><button data-f="snow" aria-pressed="true">Snowfall</button><button data-f="qpf" aria-pressed="false">Liquid precipitation</button></div></div>
+    <div><label>Period</label><div class="seg" id="periods" role="group" aria-label="Period"></div></div>
+  </div>
+  <div class="frame" id="frameRow" hidden>
+    <input type="range" id="frame" min="0" max="23" value="0" aria-label="Three-hour frame">
+    <span class="num" id="frameLbl" style="font-size:18px;white-space:nowrap"></span>
+  </div>
+
+  <div class="main">
+    <div class="card">
+      <h2 id="mapTitle"></h2>
+      <div class="fig" id="fig"><canvas id="map" aria-label="Map"></canvas><div class="tip" id="tip"></div></div>
+      <div class="legend" id="legend"></div>
+      <p class="note">Hover or touch the map for every source's value at that point.</p>
+    </div>
+    <div class="card">
+      <h2>Key sites</h2>
+      <p class="note" id="siteNote" style="margin:0 0 6px"></p>
+      <div class="scroll"><table><thead><tr><th>Site</th><th class="r">Mean</th><th class="r">Median</th><th class="r">Low</th><th class="r">High</th></tr></thead><tbody id="sites"></tbody></table></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="padding-top:0">
+  <h2>Model runs in this outlook</h2>
+  <div class="models" id="models"></div>
+  <p class="note" style="margin-top:14px">How it's made: each model's newest run that was finished when the outlook was issued, regridded to a 0.05° DMV grid in 3-hour steps. Snowfall = snow water equivalent × the model's own Kuchera snow ratio (6:1–18:1); ECMWF AIFS has no precipitation type, so its precipitation counts as snow where its whole column is at or below freezing. Mean and median use the models with output at each step, so days 3+ lean on the global models as the short-range models run out.</p>
+  <p class="note"><span class="flag">Experimental</span> Automated model guidance, not an official forecast: for warnings and forecasts, see the National Weather Service. The season's blend contest (four methods, scored after each storm) will appear here when the first storm is declared. Data: NOAA/NCEP, ECMWF (CC BY 4.0), Environment and Climate Change Canada. Built by <a href="https://x.com/CelsaWeatherman">@CelsaWeatherman</a>.</p>
+</section>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const LABEL = { mean: "Mean", median: "Median", ecmwf_ifs: "ECMWF IFS", ecmwf_aifs: "ECMWF AIFS", gfs: "GFS", cmc_gdps: "CMC GDPS", rgem: "RGEM", rrfs: "RRFS", hrrr: "HRRR" };
+const ORDER = ["mean", "median", "ecmwf_ifs", "ecmwf_aifs", "gfs", "cmc_gdps", "rgem", "rrfs", "hrrr"];
+const BINS = { snow: [0.1, 1, 2, 3, 4, 6, 8, 10, 12, 18, 24], qpf: [0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3] };
+const COLS = { snow: ["#dbe9f6", "#bdd7ee", "#8fb9e0", "#5a9bd3", "#2f78c0", "#1b4f9c", "#3b2a8f", "#6b2fa0", "#9c2a9e", "#c2187a", "#e0457b"],
+  qpf: ["#e5f5e0", "#c7e9c0", "#a1d99b", "#74c476", "#41ab5d", "#238b45", "#006d2c", "#00441b", "#7a5195", "#bc5090"] };
+const SITES = [["IAD", 38.95, -77.46], ["DCA", 38.85, -77.04], ["BWI", 39.18, -76.67], ["Sterling", 39.01, -77.40], ["Leesburg", 39.12, -77.56],
+  ["Frederick", 39.41, -77.41], ["Winchester", 39.19, -78.16], ["Fredericksburg", 38.30, -77.46], ["Annapolis", 38.98, -76.49], ["Hagerstown", 39.64, -77.72]];
+const S = { d: null, geo: null, src: "mean", f: "snow", per: "d1", frame: 0, arr: {} };
+const ET = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric" });
+const ETd = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const Z = s => new Date(/Z$/.test(s) ? s : s + (s.length <= 13 ? ":00Z" : "Z"));
+
+async function unpack(b64) {
+  const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  const buf = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  return Float64Array.from(new Uint16Array(buf), v => v === 65535 ? NaN : v / S.d.scale);
+}
+async function field(src, f) {
+  const k = src + "/" + f;
+  if (!S.arr[k]) S.arr[k] = await unpack(S.d.fields[src][f]);
+  return S.arr[k];
+}
+const N = () => S.d.grid.ny * S.d.grid.nx;
+function periodSteps() {
+  const T = S.d.times.length;
+  if (S.per === "frame") return [S.frame];
+  if (S.per === "all") return [...Array(T).keys()];
+  const i = +S.per.slice(1) - 1; return [...Array(8).keys()].map(k => i * 8 + k).filter(k => k < T);
+}
+async function periodField(src) {
+  const a = await field(src, S.f), n = N(), out = new Float64Array(n), steps = periodSteps();
+  for (let p = 0; p < n; p++) {
+    let s = 0, any = false;
+    for (const t of steps) { const v = a[t * n + p]; if (!isNaN(v)) { s += v; any = true; } }
+    out[p] = any ? s : NaN;
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ map
+const probe = document.createElement("i"); probe.style.display = "none"; document.body.appendChild(probe);
+const cssColor = v => { probe.style.color = `var(${v})`; return getComputedStyle(probe).color; };
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function sample(f, lat, lon) {
+  const G = S.d.grid, fy = (lat - G.lat_min) / G.d, fx = (lon - G.lon_min) / G.d;
+  if (fy < 0 || fx < 0 || fy > G.ny - 1 || fx > G.nx - 1) return NaN;
+  const y0 = Math.min(G.ny - 2, Math.floor(fy)), x0 = Math.min(G.nx - 2, Math.floor(fx)), wy = fy - y0, wx = fx - x0;
+  const g = (y, x) => f[y * G.nx + x];
+  return (g(y0, x0) * (1 - wx) + g(y0, x0 + 1) * wx) * (1 - wy) + (g(y0 + 1, x0) * (1 - wx) + g(y0 + 1, x0 + 1) * wx) * wy;
+}
+function colorFor(v) {
+  if (isNaN(v)) return null;
+  const b = BINS[S.f]; let i = -1; for (let k = 0; k < b.length; k++) if (v >= b[k]) i = k;
+  return i < 0 ? null : COLS[S.f][i];
+}
+function draw(fieldArr) {
+  const cv = $("map"), G = S.d.grid, dpr = Math.min(2, devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
+  if (!W) return;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const ctx = cv.getContext("2d"), C = { land: cssColor("--land"), water: cssColor("--water"), ink: cssColor("--ink"), bg: cssColor("--bg") };
+  const X = lo => (lo - G.lon_min) / (G.lon_max - G.lon_min) * cv.width, Y = la => (G.lat_max - la) / (G.lat_max - G.lat_min) * cv.height;
+  ctx.fillStyle = C.land; ctx.fillRect(0, 0, cv.width, cv.height);
+  const img = ctx.getImageData(0, 0, cv.width, cv.height), px = img.data, st = 2;
+  for (let y = 0; y < cv.height; y += st) for (let x = 0; x < cv.width; x += st) {
+    const c = colorFor(sample(fieldArr, G.lat_max - y / cv.height * (G.lat_max - G.lat_min), G.lon_min + x / cv.width * (G.lon_max - G.lon_min)));
+    if (!c) continue; const [r, g, b] = hex(c);
+    for (let yy = y; yy < Math.min(y + st, cv.height); yy++) for (let xx = x; xx < Math.min(x + st, cv.width); xx++) { const i = (yy * cv.width + xx) * 4; px[i] = r; px[i + 1] = g; px[i + 2] = b; px[i + 3] = 255; }
+  }
+  ctx.putImageData(img, 0, 0);
+  const path = rs => { ctx.beginPath(); for (const r of rs) r.forEach(([lo, la], i) => i ? ctx.lineTo(X(lo), Y(la)) : ctx.moveTo(X(lo), Y(la))); };
+  ctx.fillStyle = C.water; path(S.geo.water); ctx.fill("evenodd");
+  ctx.strokeStyle = C.ink; ctx.globalAlpha = .28; ctx.lineWidth = .6 * dpr; path(S.geo.counties); ctx.stroke();
+  ctx.globalAlpha = .8; ctx.lineWidth = 1.3 * dpr; path(S.geo.states); ctx.stroke(); ctx.globalAlpha = 1;
+  ctx.font = `${12 * dpr}px Barlow, sans-serif`;
+  for (const [n, la, lo] of SITES.slice(0, 3)) {
+    ctx.beginPath(); ctx.arc(X(lo), Y(la), 3 * dpr, 0, 7); ctx.fillStyle = C.ink; ctx.fill();
+    ctx.lineWidth = 3 * dpr; ctx.strokeStyle = C.bg; ctx.strokeText(n, X(lo) + 5 * dpr, Y(la) - 4 * dpr); ctx.fillText(n, X(lo) + 5 * dpr, Y(la) - 4 * dpr);
+  }
+}
+
+// ------------------------------------------------------------------ render
+const unit = () => (S.f === "snow" ? '"' : '"');
+function periodLabel(long) {
+  const t = S.d.times, end = i => ET.format(Z(t[i]));
+  if (S.per === "frame") return `3 hours ending ${end(S.frame)}`;
+  if (S.per === "all") return `${t.length * 3} hours ending ${end(t.length - 1)}`;
+  const st = periodSteps(); return `24 hours ending ${end(st[st.length - 1])}`;
+}
+async function render() {
+  for (const b of document.querySelectorAll("#srcs button")) b.setAttribute("aria-pressed", b.dataset.s === S.src);
+  for (const b of document.querySelectorAll("[data-f]")) b.setAttribute("aria-pressed", b.dataset.f === S.f);
+  for (const b of document.querySelectorAll("#periods button")) b.setAttribute("aria-pressed", b.dataset.p === S.per);
+  $("frameRow").hidden = S.per !== "frame";
+  $("frameLbl").textContent = ET.format(Z(S.d.times[S.frame])) + " ET";
+  const f = await periodField(S.src);
+  S.cur = f;
+  $("mapTitle").textContent = `${LABEL[S.src]}: ${S.f === "snow" ? "snowfall" : "liquid precipitation"}, ${periodLabel()}`;
+  draw(f);
+  const b = BINS[S.f];
+  $("legend").innerHTML = b.map((v, i) => `<span style="border-color:${COLS[S.f][i]}">${v}${i === b.length - 1 ? "+" : ""}</span>`).join("");
+  // key sites: mean, median, low/high across models with data
+  const srcs = Object.keys(S.d.models), per = {};
+  for (const s of ["mean", "median", ...srcs]) per[s] = await periodField(s);
+  $("siteNote").textContent = `Inches, ${periodLabel()}. Low and high are the driest and snowiest single models.`;
+  $("sites").innerHTML = SITES.map(([n, la, lo]) => {
+    const vs = srcs.map(s => sample(per[s], la, lo)).filter(v => !isNaN(v));
+    const fmt = v => isNaN(v) ? "–" : v.toFixed(S.f === "snow" ? 1 : 2);
+    return `<tr><td>${esc(n)}</td><td class="r num">${fmt(sample(per.mean, la, lo))}</td><td class="r">${fmt(sample(per.median, la, lo))}</td><td class="r">${vs.length ? fmt(Math.min(...vs)) : "–"}</td><td class="r">${vs.length ? fmt(Math.max(...vs)) : "–"}</td></tr>`;
+  }).join("");
+  S.per_all = per;
+  // headline: biggest mean snowfall over the full window at the key sites
+  if (!S.headDone) {
+    const keep = S.per, kf = S.f; S.per = "all"; S.f = "snow";
+    const m = await periodField("mean"); S.per = keep; S.f = kf;
+    const iad = sample(m, 38.95, -77.46);
+    let mx = 0; for (const v of m) if (v > mx) mx = v;
+    $("headline").textContent = mx < 0.1 ? "No snow in the next 3 days across the DMV, by the model mean"
+      : `Model mean: ${iad.toFixed(1)}" at Dulles over the next 3 days, up to ${mx.toFixed(1)}" in the region`;
+    S.headDone = true;
+  }
+}
+
+function setup() {
+  const d = S.d, have = Object.keys(d.models);
+  $("lede").textContent = `Issued ${ETd.format(Z(d.issued))} ET from ${have.length} models' newest runs. Updated daily after the 12Z runs.`;
+  $("srcs").innerHTML = ORDER.filter(s => s === "mean" || s === "median" || have.includes(s)).map(s => `<button data-s="${s}" aria-pressed="false">${LABEL[s]}</button>`).join("");
+  const T = d.times.length, days = Math.floor(T / 8);
+  const dayBtn = i => { const end = Z(d.times[Math.min(T - 1, i * 8 + 7)]); return `<button data-p="d${i + 1}" aria-pressed="false">Day ${i + 1}</button>`; };
+  $("periods").innerHTML = [...Array(days).keys()].map(dayBtn).join("") + `<button data-p="all" aria-pressed="false">All ${T * 3} h</button><button data-p="frame" aria-pressed="false">3-h frames</button>`;
+  $("frame").max = T - 1;
+  $("models").innerHTML = ORDER.filter(s => have.includes(s)).map(s => {
+    const m = d.models[s], init = Z(m.init);
+    return `<div class="card"><b>${LABEL[s]}</b><div class="note">${init.toISOString().slice(5, 13).replace("T", " ")}Z run · ${m.steps_with_data * 3} of ${T * 3} h covered</div></div>`;
+  }).join("");
+}
+
+$("srcs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { S.src = b.dataset.s; render(); } });
+document.querySelector("[aria-label=Field]").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { S.f = b.dataset.f; render(); } });
+$("periods").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { S.per = b.dataset.p; render(); } });
+$("frame").addEventListener("input", e => { S.frame = +e.target.value; render(); });
+const tip = $("tip");
+$("map").addEventListener("pointermove", e => {
+  if (!S.per_all) return;
+  const r = e.currentTarget.getBoundingClientRect(), G = S.d.grid;
+  const lon = G.lon_min + (e.clientX - r.left) / r.width * (G.lon_max - G.lon_min), lat = G.lat_max - (e.clientY - r.top) / r.height * (G.lat_max - G.lat_min);
+  const rows = ORDER.filter(s => S.per_all[s]).map(s => { const v = sample(S.per_all[s], lat, lon); return `<div>${LABEL[s]}: <b>${isNaN(v) ? "–" : v.toFixed(S.f === "snow" ? 1 : 2) + '"'}</b></div>`; }).join("");
+  tip.innerHTML = `<div class="note">${lat.toFixed(2)}°N ${(-lon).toFixed(2)}°W</div>${rows}`;
+  tip.style.display = "block";
+  tip.style.left = Math.min(e.clientX - r.left + 14, r.width - 170) + "px"; tip.style.top = Math.min(e.clientY - r.top + 14, r.height - 210) + "px";
+});
+$("map").addEventListener("pointerleave", () => tip.style.display = "none");
+new ResizeObserver(() => { if (S.cur) draw(S.cur); }).observe($("fig"));
+
+(async () => {
+  try {
+    const [d, g] = await Promise.all(["data/latest.json", "geo.json"].map(u => fetch(u, { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error(u + " " + r.status); return r.json(); })));
+    S.d = d; S.geo = g; setup(); await render();
+  } catch (e) { $("headline").textContent = "The latest outlook didn't load"; $("lede").textContent = String(e.message || e); }
+})();
+}
+</script>
+</body>
+</html>
