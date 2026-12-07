@@ -5,15 +5,25 @@ on:
     branches: [setup]
     paths: ["pipeline/**", ".github/workflows/check-fields.yml", "requirements.txt"]
 jobs:
-  check:
+  fields:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
+        with: {python-version: "3.12", cache: pip}
       - run: pip install -r requirements.txt
       - run: python pipeline/check_fields.py
-      - run: python pipeline/smoke_fetch.py
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [gfs, hrrr, rrfs, ecmwf_ifs, ecmwf_aifs, cmc_gdps, rgem]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      - run: python -u pipeline/smoke_fetch.py ${{ matrix.model }}

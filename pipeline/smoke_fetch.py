@@ -12,7 +12,8 @@ onset = now + timedelta(hours=18)
 ends = F.step_end_times(onset, before_h=6, after_h=12)          # 6 three-hour steps
 grid = F.Grid()
 out = {}
-for m in F.MODELS:
+models = sys.argv[1:] or list(F.MODELS)
+for m in models:
     t0 = time.time()
     try:
         init = F.candidate_inits(m, now, LATENCY_H[m], 1)[0]
@@ -26,6 +27,7 @@ for m in F.MODELS:
     except Exception as e:
         traceback.print_exc()
         out[m] = f"FAIL {time.time()-t0:5.0f}s {type(e).__name__}: {str(e)[:200]}"
+    print(f"{m:11s} {out[m]}", flush=True)
 print(f"\n==== SMOKE FETCH (pretend onset {onset:%Y-%m-%d %HZ}) ====")
 for m, s in out.items():
     print(f"{m:11s} {s}")
