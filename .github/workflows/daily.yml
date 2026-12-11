@@ -1,10 +1,10 @@
 name: Daily outlook
 on:
   schedule:
-    - cron: "10 20 * * *"     # 3:10 pm Eastern, after the 12Z runs are in
+    - cron: "10 20 * * *"     # 3:10 pm Eastern, after the 12Z runs are in (GitHub may start it up to ~1 h late)
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write             # to commit the small daily archive, which also keeps the schedule active
   pages: write
   id-token: write
 concurrency: {group: daily, cancel-in-progress: false}
@@ -43,13 +43,23 @@ jobs:
       - run: pip install -r requirements.txt
       - uses: actions/download-artifact@v4
         with: {pattern: "run-*", path: runs, merge-multiple: true}
-      - run: python pipeline/build_site_data.py runs web/data/latest.json ${{ needs.plan.outputs.issue }}
+      - run: python pipeline/build_site_data.py runs web/data/latest.json ${{ needs.plan.outputs.issue }} archive/daily_sites.csv
+      - name: Carry over the latest radar data from the live site
+        run: curl -fsSL -o web/data/radar.json https://celsaweather.github.io/dmv-snow/data/radar.json || echo "no radar data yet"
+      - name: Commit the daily archive
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git add archive/daily_sites.csv
+          git commit -m "Daily outlook archive ${{ needs.plan.outputs.issue }}" || exit 0
+          git pull --rebase -q origin main && git push -q origin HEAD:main
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: {path: web}
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    concurrency: {group: pages-deploy, cancel-in-progress: false}
     environment: {name: github-pages, url: "${{ steps.d.outputs.page_url }}"}
     steps:
       - id: d
