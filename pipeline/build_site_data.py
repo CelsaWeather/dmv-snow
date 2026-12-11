@@ -54,4 +54,28 @@ data = dict(issued=issue, built=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H
             scale=1000, models=models, fields=fields)
 out.parent.mkdir(parents=True, exist_ok=True)
 out.write_text(json.dumps(data, separators=(",", ":")))
+
+# optional: append this outlook's day-by-day totals at key sites to a small CSV archive (kept in the repository)
+if len(sys.argv) > 4:
+    import csv, os
+    arch = Path(sys.argv[4]); arch.parent.mkdir(parents=True, exist_ok=True)
+    sites = {"IAD": (38.95, -77.46), "DCA": (38.85, -77.04), "BWI": (39.18, -76.67)}
+    srcs = {**{m: (snow[m], qpf[m]) for m in models}, "model_average": blends["mean"], "model_median": blends["median"]}
+    rows = []
+    for name, (la, lo) in sites.items():
+        i, j = int(round((la - G.lat_min) / G.d)), int(round((lo - G.lon_min) / G.d))
+        for src_name, (s_arr, q_arr) in srcs.items():
+            for day in range(len(times) // 8):
+                sl = slice(day * 8, day * 8 + 8)
+                rows.append(dict(issued=issue, site=name, source=src_name, day=day + 1,
+                                 run=models.get(src_name, {}).get("init", "")[:13],
+                                 snow_in=round(float(np.nansum(s_arr[sl, i, j])), 2),
+                                 precip_in=round(float(np.nansum(q_arr[sl, i, j])), 3)))
+    new_file = not arch.exists()
+    with open(arch, "a", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        if new_file:
+            w.writeheader()
+        w.writerows(rows)
+    print(f"appended {len(rows)} rows to {arch}")
 print(f"wrote {out} ({out.stat().st_size // 1024} KB): {', '.join(models)}")

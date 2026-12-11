@@ -99,6 +99,11 @@ class Regridder:
 
     def __call__(self, field2d, kind="state"):
         v = np.asarray(field2d, dtype=float).reshape(self.shape)[self.mask]
+        if kind == "nearest":                                   # categorical fields (precip type codes)
+            if not hasattr(self, "_near_idx"):
+                from scipy.spatial import cKDTree
+                _, self._near_idx = cKDTree(self.pts).query(np.column_stack([self.tlat.ravel(), self.tlon.ravel()]))
+            return v[self._near_idx].reshape(self.tlat.shape)
         v = np.where(np.isfinite(v), v, 0.0 if kind == "precip" else np.nan)
         if kind == "precip" and self.src_dx < 0.8 * self.grid.d:
             sums = np.bincount(self.bin_idx, weights=v[self.bin_ok], minlength=self.nbins)
@@ -619,3 +624,43 @@ def check_model(model, init, fxx=6):
             inv = _inventory(H, p)
             rows = [] if inv is None else list(inv["search_this"])
             print(f"  {prod:10s} {p:14s} {'OK  ' + rows[0] if rows else 'MISSING'}")
+
+
+# ------------------------------------------------------------- simulated radar
+RADAR_MODELS = ("hrrr", "rrfs")
+RADAR_GRID = Grid(d=0.03)          # finer than the snow grid, so narrow bands stay sharp
+# precip type codes on the radar maps
+PT_NONE, PT_SNOW, PT_MIX, PT_RAIN = 0, 1, 2, 3
+
+
+def radar_type(csnow, cicep, cfrzr, crain):
+    """Categorical flags -> one code: any ice pellets or freezing rain, or snow with rain, is mix."""
+    code = np.full(csnow.shape, PT_RAIN, dtype=np.uint8)            # unflagged echoes shown as rain
+    code = np.where((crain > 0.5) & (csnow <= 0.5), PT_RAIN, code)
+    code = np.where((csnow > 0.5) & (crain <= 0.5), PT_SNOW, code)
+    code = np.where((cicep > 0.5) | (cfrzr > 0.5) | ((csnow > 0.5) & (crain > 0.5)), PT_MIX, code)
+    return code.astype(np.uint8)
+
+
+def fetch_radar(model, init, grid=RADAR_GRID, hours=None):
+    """Hourly composite reflectivity (dBZ) and precip type from one HRRR or RRFS run, on `grid`.
+    Returns (valid_times, dbz[T,Y,X] float32 with NaN where missing, ptype[T,Y,X] uint8)."""
+    spec = MODELS[model]
+    lead = spec.max_lead(init.hour)
+    hours = hours or list(range(1, lead + 1))
+    Y, X = len(grid.lats), len(grid.lons)
+    dbz = np.full((len(hours), Y, X), np.nan, np.float32)
+    typ = np.zeros((len(hours), Y, X), np.uint8)
+    reg = None
+    for k, h in enumerate(hours):
+        H = _herbie(spec, init, h, spec.precip_product)
+        r, lat, lon = _read(H, r":REFC:entire atmosphere")
+        flags = []
+        for v in ("CSNOW", "CICEP", "CFRZR", "CRAIN"):
+            inv = _inventory(H, f":{v}:surface:")
+            rows = [] if inv is None else [x for x in inv["search_this"] if "ave" not in x] or list(inv["search_this"])
+            flags.append(_read(H, re.escape(rows[0]))[0] if rows else np.zeros_like(r))
+        reg = reg or Regridder(lat, lon, grid)
+        dbz[k] = reg(r, "state")
+        typ[k] = reg(radar_type(*flags), "nearest")
+    return [init + timedelta(hours=h) for h in hours], dbz, typ

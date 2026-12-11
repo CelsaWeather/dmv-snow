@@ -1,0 +1,51 @@
+name: Simulated radar
+on:
+  schedule:
+    - cron: "25 3,9,15,21 * * *"   # about 3.5 h after the 00/06/12/18Z HRRR and RRFS runs start
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: {group: radar, cancel-in-progress: false}
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [hrrr, rrfs]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      - run: python -u pipeline/radar_fetch.py ${{ matrix.model }} radar
+      - uses: actions/upload-artifact@v4
+        with: {name: "radar-${{ matrix.model }}", path: radar/, retention-days: 2}
+  build:
+    needs: fetch
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with: {pattern: "radar-*", path: radar, merge-multiple: true}
+      - run: python pipeline/build_radar_data.py radar web/data/radar.json
+      - name: Carry over the latest outlook from the live site
+        run: curl -fsSL -o web/data/latest.json https://celsaweather.github.io/dmv-snow/data/latest.json || echo "no outlook data yet"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: web}
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency: {group: pages-deploy, cancel-in-progress: false}
+    environment: {name: github-pages, url: "${{ steps.d.outputs.page_url }}"}
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4
