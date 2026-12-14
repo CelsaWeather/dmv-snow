@@ -168,10 +168,21 @@ def _first_var(ds):
     return ds, ds[name]
 
 
-def _read(H, search, with_units=False):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        ds = H.xarray(search, remove_grib=True)
+def _read(H, search, with_units=False, attempts=3, wait_s=20):
+    """Read one field. Retries a failed download (a missing file or a server error) a few times,
+    waiting a little longer each time, before giving up."""
+    import time
+    for k in range(attempts):
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                ds = H.xarray(search, remove_grib=True)
+            break
+        except (FileNotFoundError, OSError, ValueError, EOFError) as e:
+            if k == attempts - 1:
+                raise
+            print(f"  retrying after {type(e).__name__}: {str(e)[:120]}", flush=True)
+            time.sleep(wait_s * (k + 1))
     ds, da = _first_var(ds)
     lat, lon = ds["latitude"].values, ds["longitude"].values
     out = (np.squeeze(da.values).astype(float), lat, lon)
