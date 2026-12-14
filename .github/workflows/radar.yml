@@ -43,6 +43,7 @@ jobs:
         with: {path: web}
   deploy:
     needs: build
+    if: ${{ always() && needs.build.result == 'success' }}   # publish even if one model's fetch failed
     runs-on: ubuntu-latest
     concurrency: {group: pages-deploy, cancel-in-progress: false}
     environment: {name: github-pages, url: "${{ steps.d.outputs.page_url }}"}
